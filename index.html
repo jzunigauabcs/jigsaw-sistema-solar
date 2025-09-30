@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AR Jigsaw - Sistema Solar</title>
+    <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+    <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+        }
+
+        .loader {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            color: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: sans-serif;
+            font-size: 1.5em;
+            z-index: 9999;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="loader" class="loader">
+        <p>Cargando modelos y cámara...</p>
+    </div>
+
+    <script>
+        AFRAME.registerComponent('drag-rotator', {
+            schema: {
+                speed: {type: 'number', default: 1.5}
+            },
+            init: function () {
+                this.ifMouseDown = false;
+                this.x_cord = 0;
+                this.y_cord = 0;
+                this.sceneEl = this.el.sceneEl;
+                this.canvasEl = this.sceneEl.canvas;
+
+                this.canvasEl.addEventListener('mousedown', this.onMouseDown.bind(this));
+                this.canvasEl.addEventListener('mouseup', this.onMouseUp.bind(this));
+                this.canvasEl.addEventListener('mousemove', this.onMouseMove.bind(this));
+                this.canvasEl.addEventListener('touchstart', this.onTouchStart.bind(this));
+                this.canvasEl.addEventListener('touchend', this.onTouchEnd.bind(this));
+                this.canvasEl.addEventListener('touchmove', this.onTouchMove.bind(this));
+            },
+            onMouseDown: function (evt) {
+                this.ifMouseDown = true;
+                this.x_cord = evt.clientX;
+                this.y_cord = evt.clientY;
+            },
+            onMouseUp: function () {
+                this.ifMouseDown = false;
+            },
+            onMouseMove: function (evt) {
+                if (this.ifMouseDown) {
+                    const dX = (evt.clientX - this.x_cord) * this.data.speed;
+                    const dY = (evt.clientY - this.y_cord) * this.data.speed;
+                    // Rotar la entidad
+                    this.el.object3D.rotation.y += THREE.MathUtils.degToRad(dX);
+                    this.el.object3D.rotation.x += THREE.MathUtils.degToRad(dY);
+                    // Actualizar las coordenadas
+                    this.x_cord = evt.clientX;
+                    this.y_cord = evt.clientY;
+                }
+            },
+            // Eventos táctiles para dispositivos móviles
+            onTouchStart(e) {
+                if (e.touches.length === 1) {
+                    this.ifMouseDown = true;
+                    this.x_cord = e.touches[0].clientX;
+                    this.y_cord = e.touches[0].clientY;
+                }
+            },
+            onTouchEnd() {
+                this.ifMouseDown = false;
+            },
+            onTouchMove(e) {
+                if (this.ifMouseDown && e.touches.length === 1) {
+                    const dX = (e.touches[0].clientX - this.x_cord) * this.data.speed;
+                    const dY = (e.touches[0].clientY - this.y_cord) * this.data.speed;
+                    this.el.object3D.rotation.y += THREE.MathUtils.degToRad(dX);
+                    this.el.object3D.rotation.x += THREE.MathUtils.degToRad(dY);
+                    this.x_cord = e.touches[0].clientX;
+                    this.y_cord = e.touches[0].clientY;
+                }
+            },
+            remove: function () {
+                // Limpiar listeners cuando el componente es removido
+                this.canvasEl.removeEventListener('mousedown', this.onMouseDown);
+                this.canvasEl.removeEventListener('mouseup', this.onMouseUp);
+                this.canvasEl.removeEventListener('mousemove', this.onMouseMove);
+                this.canvasEl.removeEventListener('touchstart', this.onTouchStart);
+                this.canvasEl.removeEventListener('touchend', this.onTouchEnd);
+                this.canvasEl.removeEventListener('touchmove', this.onTouchMove);
+            }
+        });
+
+        // COMPONENTE 2: 'jigsaw-manager'
+        // Este es el cerebro del proyecto. Gestiona la visibilidad de los modelos.
+        AFRAME.registerComponent('jigsaw-manager', {
+            init: function () {
+                // Referencias a los marcadores y modelos
+                this.markerMercury = document.querySelector('#marker-mercury');
+                this.markerVenus = document.querySelector('#marker-venus');
+                this.markerEarth = document.querySelector('#marker-earth');
+
+                this.mercuryModel = document.querySelector('#mercury-model');
+                this.venusModel = document.querySelector('#venus-model');
+                this.earthModel = document.querySelector('#earth-model');
+                this.solarSystemModel = document.querySelector('#solar-system-model');
+
+                // Estado de visibilidad de cada marcador
+                this.markersVisible = {
+                    mercury: false,
+                    venus: false,
+                    earth: false,
+                };
+
+                // Variable para controlar si el sistema solar ya está mostrado
+                this.isSolarSystemVisible = false;
+
+                // Listeners para detectar cuando un marcador aparece o desaparece
+                this.markerMercury.addEventListener('markerFound', () => {this.markersVisible.mercury = true;});
+                this.markerMercury.addEventListener('markerLost', () => {this.markersVisible.mercury = false;});
+                this.markerVenus.addEventListener('markerFound', () => {this.markersVisible.venus = true;});
+                this.markerVenus.addEventListener('markerLost', () => {this.markersVisible.venus = false;});
+                this.markerEarth.addEventListener('markerFound', () => {this.markersVisible.earth = true;});
+                this.markerEarth.addEventListener('markerLost', () => {this.markersVisible.earth = false;});
+
+                // Ocultar el loader cuando la escena esté lista
+                this.el.sceneEl.addEventListener('loaded', () => {
+                    document.querySelector('#loader').style.display = 'none';
+                });
+            },
+            // El método 'tick' se ejecuta en cada fotograma
+            tick: function () {
+                const allVisible = this.markersVisible.mercury && this.markersVisible.venus && this.markersVisible.earth;
+
+                // Condición 1: Si todos los marcadores son visibles y el sistema solar NO está activo
+                if (allVisible && !this.isSolarSystemVisible) {
+                    this.isSolarSystemVisible = true;
+
+                    // Ocultar los planetas individuales
+                    this.mercuryModel.setAttribute('visible', false);
+                    this.venusModel.setAttribute('visible', false);
+                    this.earthModel.setAttribute('visible', false);
+
+                    // Calcular la posición central entre los tres marcadores
+                    const posMercury = new THREE.Vector3();
+                    const posVenus = new THREE.Vector3();
+                    const posEarth = new THREE.Vector3();
+                    this.markerMercury.object3D.getWorldPosition(posMercury);
+                    this.markerVenus.object3D.getWorldPosition(posVenus);
+                    this.markerEarth.object3D.getWorldPosition(posEarth);
+
+                    const centerPosition = posMercury.add(posVenus).add(posEarth).divideScalar(3);
+
+                    // Posicionar y mostrar el sistema solar
+                    this.solarSystemModel.object3D.position.copy(centerPosition);
+                    this.solarSystemModel.setAttribute('visible', true);
+
+                }
+                // Condición 2: Si falta al menos un marcador y el sistema solar SÍ está activo
+                else if (!allVisible && this.isSolarSystemVisible) {
+                    this.isSolarSystemVisible = false;
+
+                    // Ocultar el sistema solar
+                    this.solarSystemModel.setAttribute('visible', false);
+
+                    // Mostrar los planetas individuales solo si su marcador es visible
+                    this.mercuryModel.setAttribute('visible', this.markersVisible.mercury);
+                    this.venusModel.setAttribute('visible', this.markersVisible.venus);
+                    this.earthModel.setAttribute('visible', this.markersVisible.earth);
+                }
+                // Condición 3 (caso normal): Actualizar la visibilidad de los planetas individuales
+                else if (!this.isSolarSystemVisible) {
+                    this.mercuryModel.setAttribute('visible', this.markersVisible.mercury);
+                    this.venusModel.setAttribute('visible', this.markersVisible.venus);
+                    this.earthModel.setAttribute('visible', this.markersVisible.earth);
+                }
+            }
+        });
+    </script>
+
+    <!-- Escena de A-Frame con AR.js -->
+    <!-- `jigsaw-manager` es el componente que controla la lógica -->
+    <a-scene embedded vr-mode-ui="enabled: false;"
+        arjs="sourceType: webcam; detectionMode: mono_and_matrix; matrixCodeType: 3x3; debugUIEnabled: false;"
+        jigsaw-manager renderer="logarithmicDepthBuffer: true; antialias: true; colorManagement: true;">
+        <!--
+            IMPORTANTE:
+            1. Debes generar tus propios archivos .patt para cada imagen.
+               Puedes usar esta herramienta online: https://jeromeetienne.github.io/AR.js/three.js/examples/marker-training/examples/generator.html
+            2. Sube los archivos .patt a una carpeta (ej: 'patterns') y actualiza las rutas en `url`.
+            3. Sube tus modelos 3D (.glb o .gltf) a una carpeta (ej: 'assets') y actualiza las rutas en `gltf-model`.
+        -->
+
+        <!-- Assets: precarga de modelos y patrones -->
+        <a-assets>
+            <!-- Modelos 3D -->
+            <a-asset-item id="mercury" src="./assets/models/mercurio.glb"></a-asset-item>
+            <a-asset-item id="venus" src="./assets/models/venus.glb"></a-asset-item>
+            <a-asset-item id="earth" src="./assets/models/tierra.glb"></a-asset-item>
+            <a-asset-item id="solar-system" src="./assets/models/sistema_solar.glb"></a-asset-item>
+        </a-assets>
+
+        <!-- Marcador para Mercurio -->
+        <a-marker id="marker-mercury" type="pattern" url="./patterns/mercurio.patt">
+            <a-entity id="mercury-model" gltf-model="#mercury" scale="0.5 0.5 0.5" position="0 0.5 0"
+                drag-rotator="speed: 2" visible="false">
+            </a-entity>
+        </a-marker>
+
+        <!-- Marcador para Venus -->
+        <a-marker id="marker-venus" type="pattern" url="./patterns/venus.patt">
+            <a-entity id="venus-model" gltf-model="#venus" scale="0.5 0.5 0.5" position="0 0.5 0"
+                drag-rotator="speed: 2" visible="false">
+            </a-entity>
+        </a-marker>
+
+        <!-- Marcador para la Tierra -->
+        <a-marker id="marker-earth" type="pattern" url="./patterns/tierra.patt">
+            <a-entity id="earth-model" gltf-model="#earth" scale="0.5 0.5 0.5" position="0 0.5 0"
+                drag-rotator="speed: 2" visible="false">
+            </a-entity>
+        </a-marker>
+
+        <!--
+            Entidad para el Sistema Solar.
+            No está dentro de ningún marcador porque su posición se calculará dinámicamente.
+        -->
+        <a-entity id="solar-system-model" gltf-model="#solar-system" scale="1.2 1.2 1.2" drag-rotator="speed: 1.5"
+            pinch-scaler="min: 0.5; max: 3.0;" visible="false">
+        </a-entity>
+
+        <!-- Cámara -->
+        <a-entity camera="zoom: 0.8"></a-entity>
+    </a-scene>
+</body>
+
+</html>
